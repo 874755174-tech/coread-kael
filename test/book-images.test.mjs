@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { initDb, getDb, getImageDir } from '../lib/db.mjs';
 import { handleRequest } from '../lib/routes.mjs';
 
-const HAS_PIL = spawnSync('python3', ['-c', 'import PIL'], { stdio: 'ignore' }).status === 0;
 
 // 纯 Node 写一张够大的 PNG（带噪点，压不小），不依赖 Pillow
 function bigPng(width = 900, height = 1350) {
@@ -77,37 +76,38 @@ test('book-images：书架缩略图有就用、没有就算，越界和乱码路
     }
   });
 
-  await t.test('带 thumb=1 回小一号的 jpeg，缩略图不进 book-images', { skip: HAS_PIL ? false : '本机 python3 没装 Pillow' }, async () => {
+  await t.test('带 thumb=1 回小一号的 jpeg，缩略图不进 book-images', async () => {
     delete process.env.COREAD_PYTHON;
     const r = await request('GET', `/v1/book-images/${withPil}/cover.png?thumb=1`);
     assert.equal(r.status, 200);
     assert.equal(r.headers['content-type'], 'image/jpeg');
     assert.ok(isJpeg(r.body));
     assert.ok(r.body.length < png.length, `缩略图 ${r.body.length} 应小于原图 ${png.length}`);
-    assert.deepEqual(fs.readdirSync(thumbsDir(withPil)), ['cover.png.jpg']); // 文件名里没混进 ?thumb=1
+    assert.deepEqual(fs.readdirSync(thumbsDir(withPil)), ['cover.jpg']); // 文件名里没混进 ?thumb=1
     assert.deepEqual(fs.readdirSync(getImageDir(withPil)), ['cover.png']);  // 导出/备份打包的目录里没有缩略图
     const again = await request('GET', `/v1/book-images/${withPil}/cover.png?thumb=1`);
     assert.equal(again.headers['content-type'], 'image/jpeg');
     assert.ok(again.body.equals(r.body));
   });
 
-  await t.test('找不到 python 时退回原图 200', async () => {
+  await t.test('不依赖 Python：COREAD_PYTHON 指错也照样出缩略图', async () => {
     process.env.COREAD_PYTHON = path.join(dir, 'no-such-python');
     const r = await request('GET', `/v1/book-images/${noPython}/cover.png?thumb=1`);
     assert.equal(r.status, 200);
-    assert.equal(r.headers['content-type'], 'image/png');
-    assert.ok(r.body.equals(png));
+    assert.equal(r.headers['content-type'], 'image/jpeg');
+    assert.ok(isJpeg(r.body));
+    assert.ok(r.body.length < png.length);
+    delete process.env.COREAD_PYTHON;
   });
 
-  await t.test('python 跑失败（等同没装 Pillow）时退回原图 200，不留半截缩略图', async () => {
+  await t.test('COREAD_PYTHON 指向失败脚本也不影响（sharp 出图）', async () => {
     const fake = path.join(dir, 'python-without-pillow');
     fs.writeFileSync(fake, '#!/bin/sh\necho "ModuleNotFoundError: No module named PIL" >&2\nexit 1\n', { mode: 0o755 });
     process.env.COREAD_PYTHON = fake;
     const r = await request('GET', `/v1/book-images/${pythonFails}/cover.png?thumb=1`);
     assert.equal(r.status, 200);
-    assert.equal(r.headers['content-type'], 'image/png');
-    assert.ok(r.body.equals(png));
-    assert.deepEqual(fs.existsSync(thumbsDir(pythonFails)) ? fs.readdirSync(thumbsDir(pythonFails)) : [], []);
+    assert.equal(r.headers['content-type'], 'image/jpeg');
+    assert.ok(isJpeg(r.body));
     delete process.env.COREAD_PYTHON;
   });
 
@@ -137,7 +137,7 @@ test('book-images：书架缩略图有就用、没有就算，越界和乱码路
 
   await t.test('删书时缩略图目录一起删', async () => {
     fs.mkdirSync(thumbsDir(withPil), { recursive: true });
-    fs.writeFileSync(path.join(thumbsDir(withPil), 'cover.png.jpg'), 'x');
+    fs.writeFileSync(path.join(thumbsDir(withPil), 'cover.jpg'), 'x');
     const r = await request('DELETE', `/v1/books/${withPil}`);
     assert.equal(r.status, 200);
     assert.equal(fs.existsSync(thumbsDir(withPil)), false);
