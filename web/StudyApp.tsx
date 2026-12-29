@@ -4767,11 +4767,21 @@ const StudyApp: React.FC = () => {
                 confirmText: '删除',
                 onConfirm: async () => {
                     setConfirmBatchDelete(false);
-                    for (const id of selectedBooks) {
-                        try { await fetch(`${BASE}/v1/books/${id}`, { method: 'DELETE' }); } catch {}
+                    const ids = [...selectedBooks];
+                    let ok = 0, failed = 0;
+                    for (const id of ids) {
+                        try {
+                            await api.deleteBook(id);
+                            ok++;
+                            // 删书连缓存一起清（分页+段落+批注）
+                            try { localStorage.removeItem(`pagebreaks-v3-${id}`); } catch {}
+                            idbDel(`pagebreaks-v3-${id}`);
+                            idbDelParas(`paras-v1-${id}`);
+                            idbDelParas(`comments-v1-${id}`);
+                        } catch { failed++; }
                     }
                     setSelectedBooks(new Set()); setEditMode(false); setManageAction(null); loadBooks();
-                    toast(`已删除 ${selectedBooks.size} 本`);
+                    toast(failed ? `删除了 ${ok} 本，${failed} 本失败，请重试` : `已删除 ${ok} 本`);
                 },
                 onCancel: () => setConfirmBatchDelete(false),
             })}

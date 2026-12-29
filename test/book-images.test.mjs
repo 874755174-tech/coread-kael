@@ -135,11 +135,15 @@ test('book-images：书架缩略图有就用、没有就算，越界和乱码路
     }
   });
 
-  await t.test('删书时缩略图目录一起删', async () => {
+  await t.test('删书时缩略图和图片目录一起删', async () => {
     fs.mkdirSync(thumbsDir(withPil), { recursive: true });
     fs.writeFileSync(path.join(thumbsDir(withPil), 'cover.jpg'), 'x');
+    const imgDir = getImageDir(withPil);
+    fs.mkdirSync(imgDir, { recursive: true });
+    fs.writeFileSync(path.join(imgDir, 'cover.png'), 'x');
     const r = await request('DELETE', `/v1/books/${withPil}`);
     assert.equal(r.status, 200);
     assert.equal(fs.existsSync(thumbsDir(withPil)), false);
+    assert.equal(fs.existsSync(imgDir), false);
   });
 });
